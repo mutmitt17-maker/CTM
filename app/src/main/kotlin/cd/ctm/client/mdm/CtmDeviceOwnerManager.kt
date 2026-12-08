@@ -112,8 +112,12 @@ class CtmDeviceOwnerManager(
      * Applique les restrictions DPC de protection pendant toute la durée du crédit actif
      * (identique à la table SQL device_restriction_policy). Ne fait rien si l'app n'est pas
      * provisionnée en Device Owner.
+     *
+     * Note : `setLockTaskPackages` n'est renseigné que lorsque `allowLockTask == true`
+     * (appareil verrouillé) afin d'éviter que `android:lockTaskMode="if_whitelisted"` ne
+     * force l'écran en mode Kiosk dès l'écran de connexion ou sur un contrat à jour.
      */
-    fun applyActiveFinancingPolicies(): Boolean {
+    fun applyActiveFinancingPolicies(allowLockTask: Boolean = false): Boolean {
         val manager = dpm ?: return false
         if (!runCatching { manager.isDeviceOwnerApp(appContext.packageName) }.getOrDefault(false)) {
             return false
@@ -124,12 +128,30 @@ class CtmDeviceOwnerManager(
             }
             manager.setUninstallBlocked(admin, appContext.packageName, true)
 
-            val allowedPackages = buildLockTaskPackages()
-            manager.setLockTaskPackages(admin, allowedPackages.toTypedArray())
+            val lockPackages = if (allowLockTask) buildLockTaskPackages().toTypedArray() else emptyArray()
+            manager.setLockTaskPackages(admin, lockPackages)
             true
         }.onFailure { err ->
             logs.append("POLICY", "Erreur application politique DPC : ${err.message}")
         }.getOrDefault(false)
+    }
+
+    /**
+     * Garantit que le mode Kiosk (LockTask) est désactivé lorsque l'appareil n'est pas verrouillé.
+     */
+    fun ensureNotInLockTask(activity: Activity?) {
+        val manager = dpm ?: return
+        val isOwner = runCatching { manager.isDeviceOwnerApp(appContext.packageName) }.getOrDefault(false)
+        if (isOwner) {
+            runCatching { manager.setLockTaskPackages(admin, emptyArray()) }
+        }
+        runCatching {
+            val am = appContext.getSystemService(Context.ACTIVITY_SERVICE) as? ActivityManager
+            val inLockTask = (am?.lockTaskModeState ?: ActivityManager.LOCK_TASK_MODE_NONE) != ActivityManager.LOCK_TASK_MODE_NONE
+            if (inLockTask || isOwner) {
+                activity?.stopLockTask()
+            }
+        }
     }
 
     /**
@@ -167,15 +189,16 @@ class CtmDeviceOwnerManager(
         }
 
         if (deviceState == "released") {
-            if (snap.factoryResetBlocked || snap.uninstallBlocked || snap.isInLockTaskMode) {
+            if (snap.factoryResetBlocked || snap.uninstallBlocked || snap.isInLockTaskMode || snap.isLockTaskPermitted) {
                 releaseFinancingPolicies(activity)
             }
             return
         }
 
-        applyActiveFinancingPolicies()
+        val isLocked = deviceState == "locked"
+        applyActiveFinancingPolicies(allowLockTask = isLocked)
         val updated = inspect()
-        if (deviceState == "locked") {
+        if (isLocked) {
             if (activity != null && updated.isLockTaskPermitted && !updated.isInLockTaskMode) {
                 runCatching {
                     activity.startLockTask()

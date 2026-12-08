@@ -99,12 +99,14 @@ fun CtmClientNavApp(container: ClientAppContainer) {
         }
     }
 
-    LaunchedEffect(activeDetail) {
+    LaunchedEffect(activeDetail, offlineLockedSnap) {
         if (activeDetail != null) {
             container.reminderPrefs.updateFromContract(activeDetail)
             container.offlineLockStore.syncFromServer(activeDetail)
             offlineLockedSnap = container.offlineLockStore.loadLockedSnapshot()
             container.deviceOwnerManager.syncWithContractState(activity, activeDetail)
+        } else if (offlineLockedSnap == null) {
+            container.deviceOwnerManager.ensureNotInLockTask(activity)
         }
     }
 

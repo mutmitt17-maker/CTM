@@ -16,6 +16,9 @@ class MainActivity : ComponentActivity() {
         super.onCreate(savedInstanceState)
         enableEdgeToEdge()
         val container = (application as CtmClientApplication).container
+        if (container.offlineLockStore.loadLockedSnapshot() == null) {
+            container.deviceOwnerManager.ensureNotInLockTask(this)
+        }
         setContent {
             CtmClientTheme {
                 Surface(

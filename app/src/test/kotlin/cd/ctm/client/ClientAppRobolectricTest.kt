@@ -126,6 +126,15 @@ class ClientAppRobolectricTest {
         assertTrue(afterLock.uninstallBlocked)
         assertTrue(dpm.isLockTaskPermitted(context.packageName))
 
+        val unlockedDetail = lockedDetail.copy(
+            status = lockedDetail.status.copy(deviceState = "unlocked"),
+        )
+        manager.syncWithContractState(activity = null, detail = unlockedDetail)
+        val afterUnlock = manager.inspect()
+        assertTrue(afterUnlock.factoryResetBlocked)
+        assertTrue(afterUnlock.uninstallBlocked)
+        assertFalse(dpm.isLockTaskPermitted(context.packageName))
+
         val releasedDetail = lockedDetail.copy(
             contract = contract.copy(status = "closed"),
             status = lockedDetail.status.copy(

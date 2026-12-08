@@ -23,8 +23,9 @@ class CtmBootReceiver : BroadcastReceiver() {
         val ownerManager = CtmDeviceOwnerManager(appContext)
         val lockStore = OfflineLockStateStore(appContext)
 
+        val lockedSnap = lockStore.loadLockedSnapshot()
         if (ownerManager.inspect().isDeviceOwner) {
-            ownerManager.applyActiveFinancingPolicies()
+            ownerManager.applyActiveFinancingPolicies(allowLockTask = lockedSnap != null)
         }
 
         if (action == Intent.ACTION_BOOT_COMPLETED) {
@@ -34,7 +35,6 @@ class CtmBootReceiver : BroadcastReceiver() {
             DeviceHeartbeatWorker.schedule(appContext)
         }
 
-        val lockedSnap = lockStore.loadLockedSnapshot()
         if (lockedSnap != null) {
             ownerManager.logs.append(
                 "BOOT_LOCK",

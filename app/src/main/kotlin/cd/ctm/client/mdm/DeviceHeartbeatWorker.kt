@@ -20,9 +20,10 @@ class DeviceHeartbeatWorker(
 
     override suspend fun doWork(): Result {
         val ownerManager = CtmDeviceOwnerManager(applicationContext)
+        val isOfflineLocked = OfflineLockStateStore(applicationContext).isLocked()
         val snap = ownerManager.inspect()
         if (snap.isDeviceOwner) {
-            ownerManager.applyActiveFinancingPolicies()
+            ownerManager.applyActiveFinancingPolicies(allowLockTask = isOfflineLocked)
         }
         val compliant = !snap.rootSuspected &&
             (!snap.isDeviceOwner || (snap.factoryResetBlocked && snap.uninstallBlocked))
