@@ -16,6 +16,12 @@
 -keepclasseswithmembers class cd.ctm.agent.ui.navigation.** {
     kotlinx.serialization.KSerializer serializer(...);
 }
+-keepclassmembers class cd.ctm.client.ui.navigation.** {
+    *** Companion;
+}
+-keepclasseswithmembers class cd.ctm.client.ui.navigation.** {
+    kotlinx.serialization.KSerializer serializer(...);
+}
 
 # SQLCipher natif
 -keep class net.zetetic.** { *; }
