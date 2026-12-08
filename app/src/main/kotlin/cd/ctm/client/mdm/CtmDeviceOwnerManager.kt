@@ -116,14 +116,24 @@ class CtmDeviceOwnerManager(
      * Note : `setLockTaskPackages` n'est renseigné que lorsque `allowLockTask == true`
      * (appareil verrouillé) afin d'éviter que `android:lockTaskMode="if_whitelisted"` ne
      * force l'écran en mode Kiosk dès l'écran de connexion ou sur un contrat à jour.
+     * `DISALLOW_DEBUGGING_FEATURES` n'est forcé qu'une fois un contrat synchronisé
+     * (`enforceDebuggingBlock == true`) pour permettre la mise à jour/installation initiale.
      */
-    fun applyActiveFinancingPolicies(allowLockTask: Boolean = false): Boolean {
+    fun applyActiveFinancingPolicies(
+        allowLockTask: Boolean = false,
+        enforceDebuggingBlock: Boolean = false,
+    ): Boolean {
         val manager = dpm ?: return false
         if (!runCatching { manager.isDeviceOwnerApp(appContext.packageName) }.getOrDefault(false)) {
             return false
         }
         return runCatching {
-            ACTIVE_RESTRICTIONS.forEach { restriction ->
+            val restrictions = if (enforceDebuggingBlock) {
+                ACTIVE_RESTRICTIONS
+            } else {
+                ACTIVE_RESTRICTIONS.filterNot { it == UserManager.DISALLOW_DEBUGGING_FEATURES }
+            }
+            restrictions.forEach { restriction ->
                 manager.addUserRestriction(admin, restriction)
             }
             manager.setUninstallBlocked(admin, appContext.packageName, true)
@@ -196,7 +206,7 @@ class CtmDeviceOwnerManager(
         }
 
         val isLocked = deviceState == "locked"
-        applyActiveFinancingPolicies(allowLockTask = isLocked)
+        applyActiveFinancingPolicies(allowLockTask = isLocked, enforceDebuggingBlock = true)
         val updated = inspect()
         if (isLocked) {
             if (activity != null && updated.isLockTaskPermitted && !updated.isInLockTaskMode) {
