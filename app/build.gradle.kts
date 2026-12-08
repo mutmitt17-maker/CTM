@@ -15,8 +15,12 @@ android {
         applicationId = "com.aistudio.ctmcredit.kmpzqx"
         minSdk = 24
         targetSdk = 36
-        versionCode = 2
-        versionName = "1.0.1"
+        versionCode = 3
+        versionName = "1.0.2"
+        val frpIds = (project.findProperty("CTM_FRP_ACCOUNT_IDS") as String?)
+            ?: System.getenv("CTM_FRP_ACCOUNT_IDS")
+            ?: ""
+        buildConfigField("String", "CTM_FRP_ACCOUNT_IDS", "\"${frpIds.replace("\"", "")}\"")
     }
 
     signingConfigs {

@@ -12,6 +12,9 @@ import com.ctm.credit.client.ClosureDocument
 import com.ctm.credit.client.ContractStatus
 import com.ctm.credit.client.ContractSummary
 import com.ctm.credit.client.CustomerProfile
+import com.ctm.credit.client.DeviceReportPayload
+import com.ctm.credit.client.DeviceReportResult
+import com.ctm.credit.client.HardwareLockLookupResult
 import com.ctm.credit.client.Installment
 import com.ctm.credit.client.MerchantAccount
 import com.ctm.credit.client.PaymentRecord
@@ -149,6 +152,42 @@ class HttpClientApi(
             "closure_document?contract_id=eq.$contractId&select=id,doc_type,document_number,status,document_path&order=created_at.desc",
         )
         ClientMappers.toClosureDocuments(arr)
+    }
+
+    override suspend fun submitDeviceReport(report: DeviceReportPayload): ClientResult<DeviceReportResult> = runCall {
+        val reportJson = JsonObject().apply {
+            report.imei?.let { addProperty("imei", it) }
+            report.widevineIdHash?.let { addProperty("widevine_id_hash", it) }
+            report.simHash?.let { addProperty("sim_hash", it) }
+            addProperty("device_model", report.deviceModel)
+            addProperty("android_version", report.androidVersion)
+            addProperty("app_version", report.appVersion)
+            addProperty("is_device_owner", report.isDeviceOwner)
+            addProperty("factory_reset_blocked", report.factoryResetBlocked)
+            addProperty("uninstall_blocked", report.uninstallBlocked)
+            addProperty("user_control_blocked", report.userControlBlocked)
+            addProperty("frp_enabled", report.frpEnabled)
+            addProperty("usb_debugging", report.usbDebugging)
+            addProperty("developer_options", report.developerOptions)
+            addProperty("unknown_sources", report.unknownSources)
+            addProperty("rooted", report.rooted)
+            report.bootloaderLocked?.let { addProperty("bootloader_locked", it) }
+            report.verifiedBootState?.let { addProperty("verified_boot_state", it) }
+            addProperty("mdm_compliant", report.mdmCompliant)
+        }
+        val params = JsonObject().apply { add("p_report", reportJson) }
+        val obj = http.callApi("submit_device_report", params)?.takeIf { it.isJsonObject }?.asJsonObject
+            ?: throw ApiException(ApiErrorKind.SERVER, "Réponse inattendue pour submit_device_report.")
+        ClientMappers.toDeviceReportResult(obj)
+    }
+
+    override suspend fun lookupDeviceLockByHardware(
+        widevineIdHash: String?,
+        imei: String?,
+    ): ClientResult<HardwareLockLookupResult> = runCall {
+        val obj = http.checkHardwareLock(widevineIdHash, imei)
+            ?: throw ApiException(ApiErrorKind.SERVER, "Réponse inattendue pour device-check.")
+        ClientMappers.toHardwareLockLookupResult(obj)
     }
 
     private suspend fun <T> runCall(block: () -> T): ClientResult<T> = withContext(io) {

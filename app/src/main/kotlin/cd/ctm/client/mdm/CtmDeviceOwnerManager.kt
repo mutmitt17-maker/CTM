@@ -1,8 +1,10 @@
 package cd.ctm.client.mdm
 
+import android.Manifest
 import android.app.Activity
 import android.app.ActivityManager
 import android.app.admin.DevicePolicyManager
+import android.app.admin.FactoryResetProtectionPolicy
 import android.content.Context
 import android.content.Intent
 import android.content.pm.PackageManager
@@ -11,6 +13,8 @@ import android.os.Bundle
 import android.os.UserManager
 import android.provider.Settings
 import android.util.Base64
+import cd.ctm.client.BuildConfig
+import com.ctm.credit.client.DeviceReportPayload
 import com.ctm.credit.client.contract.ContractDetail
 import java.io.File
 import java.security.MessageDigest
@@ -36,6 +40,13 @@ data class DevicePolicySnapshot(
     val adbEnabled: Boolean,
     val developerOptionsEnabled: Boolean,
     val rootSuspected: Boolean,
+    val userControlBlocked: Boolean = false,
+    val frpEnabled: Boolean = false,
+    val frpAccountsCount: Int = 0,
+    val addUserBlocked: Boolean = false,
+    val physicalMediaBlocked: Boolean = false,
+    val usbTransferBlocked: Boolean = false,
+    val statusBarDisabled: Boolean = false,
 )
 
 /**
@@ -87,6 +98,22 @@ class CtmDeviceOwnerManager(
             Settings.Global.getInt(appContext.contentResolver, Settings.Global.DEVELOPMENT_SETTINGS_ENABLED, 0) == 1
         }.getOrDefault(false)
 
+        val userControlBlocked = if (isOwner && Build.VERSION.SDK_INT >= Build.VERSION_CODES.R) {
+            runCatching {
+                dpm?.getUserControlDisabledPackages(admin)?.contains(appContext.packageName) == true
+            }.getOrDefault(false)
+        } else {
+            false
+        }
+
+        val frpPolicy = if (isOwner && Build.VERSION.SDK_INT >= Build.VERSION_CODES.R) {
+            runCatching { dpm?.getFactoryResetProtectionPolicy(admin) }.getOrNull()
+        } else {
+            null
+        }
+        val frpEnabled = frpPolicy?.isFactoryResetProtectionEnabled == true
+        val frpAccountsCount = frpPolicy?.factoryResetProtectionAccounts?.size ?: 0
+
         val model = "${Build.MANUFACTURER.orEmpty().trim()} ${Build.MODEL.orEmpty().trim()}".trim()
             .ifBlank { "Appareil Android" }
 
@@ -105,6 +132,13 @@ class CtmDeviceOwnerManager(
             adbEnabled = adbEnabled,
             developerOptionsEnabled = devEnabled,
             rootSuspected = detectRoot(),
+            userControlBlocked = userControlBlocked,
+            frpEnabled = frpEnabled,
+            frpAccountsCount = frpAccountsCount,
+            addUserBlocked = hasRestriction(UserManager.DISALLOW_ADD_USER),
+            physicalMediaBlocked = hasRestriction(UserManager.DISALLOW_MOUNT_PHYSICAL_MEDIA),
+            usbTransferBlocked = hasRestriction(UserManager.DISALLOW_USB_FILE_TRANSFER),
+            statusBarDisabled = inLockTask && lockTaskPermitted,
         )
     }
 
@@ -122,6 +156,7 @@ class CtmDeviceOwnerManager(
     fun applyActiveFinancingPolicies(
         allowLockTask: Boolean = false,
         enforceDebuggingBlock: Boolean = false,
+        frpAccountIds: List<String> = parseConfiguredFrpAccountIds(),
     ): Boolean {
         val manager = dpm ?: return false
         if (!runCatching { manager.isDeviceOwnerApp(appContext.packageName) }.getOrDefault(false)) {
@@ -137,13 +172,91 @@ class CtmDeviceOwnerManager(
                 manager.addUserRestriction(admin, restriction)
             }
             manager.setUninstallBlocked(admin, appContext.packageName, true)
+            runCatching {
+                manager.setPermissionGrantState(
+                    admin,
+                    appContext.packageName,
+                    Manifest.permission.READ_PHONE_STATE,
+                    DevicePolicyManager.PERMISSION_GRANT_STATE_GRANTED,
+                )
+            }
+
+            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.R) {
+                runCatching {
+                    manager.setUserControlDisabledPackages(admin, listOf(appContext.packageName))
+                }
+                if (frpAccountIds.isNotEmpty()) {
+                    applyFrpPolicyInternal(manager, frpAccountIds)
+                }
+            }
 
             val lockPackages = if (allowLockTask) buildLockTaskPackages().toTypedArray() else emptyArray()
             manager.setLockTaskPackages(admin, lockPackages)
+            runCatching {
+                manager.setStatusBarDisabled(admin, allowLockTask)
+            }
+            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.P) {
+                runCatching {
+                    val features = if (allowLockTask) {
+                        DevicePolicyManager.LOCK_TASK_FEATURE_GLOBAL_ACTIONS
+                    } else {
+                        DevicePolicyManager.LOCK_TASK_FEATURE_NONE
+                    }
+                    manager.setLockTaskFeatures(admin, features)
+                }
+            }
             true
         }.onFailure { err ->
             logs.append("POLICY", "Erreur application politique DPC : ${err.message}")
         }.getOrDefault(false)
+    }
+
+    fun parseConfiguredFrpAccountIds(raw: String = BuildConfig.CTM_FRP_ACCOUNT_IDS): List<String> {
+        if (raw.isBlank()) return emptyList()
+        val valid = mutableListOf<String>()
+        raw.split(',', ';', ' ', '\n', '\r')
+            .map { it.trim() }
+            .filter { it.isNotEmpty() }
+            .forEach { token ->
+                val normalized = token.removePrefix("people/")
+                if (normalized.length in 15..30 && normalized.all { it.isDigit() }) {
+                    valid += normalized
+                } else {
+                    logs.append(
+                        "FRP",
+                        "Identifiant FRP ignoré ('$token') : Google exige l'ID numérique (ex. 21 chiffres), pas l'adresse e-mail.",
+                    )
+                }
+            }
+        return valid.distinct()
+    }
+
+    private fun applyFrpPolicyInternal(manager: DevicePolicyManager, frpAccountIds: List<String>) {
+        if (Build.VERSION.SDK_INT < Build.VERSION_CODES.R) return
+        val existing = runCatching { manager.getFactoryResetProtectionPolicy(admin) }.getOrNull()
+        val currentAccounts = existing?.factoryResetProtectionAccounts.orEmpty()
+        if (existing?.isFactoryResetProtectionEnabled == true && currentAccounts == frpAccountIds) {
+            return
+        }
+        val policy = FactoryResetProtectionPolicy.Builder()
+            .setFactoryResetProtectionAccounts(frpAccountIds)
+            .setFactoryResetProtectionEnabled(true)
+            .build()
+        manager.setFactoryResetProtectionPolicy(admin, policy)
+        notifyGmsFrpConfigChanged()
+        logs.append(
+            "FRP",
+            "Protection Google FRP entreprise activée (${frpAccountIds.size} compte(s) administrateur(s))",
+        )
+    }
+
+    private fun notifyGmsFrpConfigChanged() {
+        runCatching {
+            val frpIntent = Intent("com.google.android.gms.auth.FRP_CONFIG_CHANGED").apply {
+                setPackage("com.google.android.gms")
+            }
+            appContext.sendBroadcast(frpIntent)
+        }
     }
 
     /**
@@ -154,6 +267,10 @@ class CtmDeviceOwnerManager(
         val isOwner = runCatching { manager.isDeviceOwnerApp(appContext.packageName) }.getOrDefault(false)
         if (isOwner) {
             runCatching { manager.setLockTaskPackages(admin, emptyArray()) }
+            runCatching { manager.setStatusBarDisabled(admin, false) }
+            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.P) {
+                runCatching { manager.setLockTaskFeatures(admin, DevicePolicyManager.LOCK_TASK_FEATURE_NONE) }
+            }
         }
         runCatching {
             val am = appContext.getSystemService(Context.ACTIVITY_SERVICE) as? ActivityManager
@@ -174,12 +291,24 @@ class CtmDeviceOwnerManager(
         }
         return runCatching {
             runCatching { activity?.stopLockTask() }
+            runCatching { manager.setStatusBarDisabled(admin, false) }
+            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.P) {
+                runCatching { manager.setLockTaskFeatures(admin, DevicePolicyManager.LOCK_TASK_FEATURE_NONE) }
+            }
             ACTIVE_RESTRICTIONS.forEach { restriction ->
                 manager.clearUserRestriction(admin, restriction)
             }
             manager.setUninstallBlocked(admin, appContext.packageName, false)
+            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.R) {
+                runCatching { manager.setUserControlDisabledPackages(admin, emptyList()) }
+                runCatching {
+                    manager.setFactoryResetProtectionPolicy(admin, null)
+                    notifyGmsFrpConfigChanged()
+                }
+            }
             manager.setLockTaskPackages(admin, emptyArray())
-            logs.append("RELEASE", "Contrat soldé : restrictions Device Owner levées")
+            runCatching { DeviceProtectedStateStore(appContext).clearContractState() }
+            logs.append("RELEASE", "Contrat soldé : restrictions Device Owner et FRP levées")
             true
         }.onFailure { err ->
             logs.append("RELEASE", "Erreur libération DPC : ${err.message}")
@@ -192,6 +321,7 @@ class CtmDeviceOwnerManager(
     fun syncWithContractState(activity: Activity?, detail: ContractDetail) {
         val deviceState = detail.status.deviceState
             ?: if (detail.contract.status == "closed") "released" else "unlocked"
+        runCatching { DeviceProtectedStateStore(appContext).syncFromContract(detail) }
         val snap = inspect()
 
         if (!snap.isDeviceOwner) {
@@ -223,6 +353,33 @@ class CtmDeviceOwnerManager(
                 }
             }
         }
+    }
+
+    fun buildDeviceReportPayload(): DeviceReportPayload {
+        val snap = inspect()
+        val hw = DeviceHardwareIdentity.capture(appContext)
+        val compliant = !snap.rootSuspected &&
+            (!snap.isDeviceOwner || (snap.factoryResetBlocked && snap.uninstallBlocked))
+        return DeviceReportPayload(
+            imei = hw.imei,
+            widevineIdHash = hw.widevineIdHash,
+            simHash = hw.simHash,
+            deviceModel = snap.deviceModel,
+            androidVersion = snap.androidVersion,
+            appVersion = BuildConfig.VERSION_NAME,
+            isDeviceOwner = snap.isDeviceOwner,
+            factoryResetBlocked = snap.factoryResetBlocked,
+            uninstallBlocked = snap.uninstallBlocked,
+            userControlBlocked = snap.userControlBlocked,
+            frpEnabled = snap.frpEnabled && snap.frpAccountsCount > 0,
+            usbDebugging = snap.adbEnabled,
+            developerOptions = snap.developerOptionsEnabled,
+            unknownSources = !snap.unknownSourcesBlocked,
+            rooted = snap.rootSuspected,
+            bootloaderLocked = hw.bootloaderLocked,
+            verifiedBootState = hw.verifiedBootState,
+            mdmCompliant = compliant,
+        )
     }
 
     fun resolveAllowedApps(): List<AllowedAppShortcut> {
@@ -364,6 +521,9 @@ class CtmDeviceOwnerManager(
             UserManager.DISALLOW_DEBUGGING_FEATURES,
             UserManager.DISALLOW_INSTALL_UNKNOWN_SOURCES,
             UserManager.DISALLOW_SAFE_BOOT,
+            UserManager.DISALLOW_ADD_USER,
+            UserManager.DISALLOW_MOUNT_PHYSICAL_MEDIA,
+            UserManager.DISALLOW_USB_FILE_TRANSFER,
         )
     }
 }

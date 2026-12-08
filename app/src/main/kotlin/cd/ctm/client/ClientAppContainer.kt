@@ -5,10 +5,15 @@ import cd.ctm.client.data.AndroidClientTokenStore
 import cd.ctm.client.data.AndroidDeviceFingerprint
 import cd.ctm.client.data.ReminderPreferences
 import cd.ctm.client.mdm.CtmDeviceOwnerManager
+import cd.ctm.client.mdm.DeviceHardwareIdentity
+import cd.ctm.client.mdm.DeviceProtectedStateStore
 import cd.ctm.client.mdm.OfflineLockStateStore
 import cd.ctm.client.mdm.OfflinePinVerifier
 import cd.ctm.client.notifications.InstallmentReminderWorker
 import com.ctm.credit.client.ClientApi
+import com.ctm.credit.client.ClientResult
+import com.ctm.credit.client.DeviceReportResult
+import com.ctm.credit.client.HardwareLockLookupResult
 import com.ctm.credit.client.catalogue.CatalogueSimulatorViewModel
 import com.ctm.credit.client.contract.ContractViewModel
 import com.ctm.credit.client.login.ClientLoginViewModel
@@ -31,6 +36,7 @@ class ClientAppContainer(context: Context) {
     val fingerprint by lazy { AndroidDeviceFingerprint(appContext) }
     val reminderPrefs by lazy { ReminderPreferences(appContext) }
     val deviceOwnerManager by lazy { CtmDeviceOwnerManager(appContext) }
+    val protectedStateStore by lazy { DeviceProtectedStateStore(appContext) }
     val offlineLockStore by lazy { OfflineLockStateStore(appContext) }
     val offlinePinVerifier by lazy { OfflinePinVerifier(appContext) }
 
@@ -73,17 +79,71 @@ class ClientAppContainer(context: Context) {
         }
     }
 
-    fun logout() {
+    /**
+     * Envoie au serveur Supabase les identifiants matériels (IMEI, Widevine ID, SIM hash) et
+     * les signaux de conformité Device Owner via `submit_device_report` -> `record_device_report`.
+     */
+    suspend fun submitDeviceComplianceReport(): DeviceReportResult? {
+        if (!tokens.isLoggedIn()) return null
+        val payload = deviceOwnerManager.buildDeviceReportPayload()
+        return when (val res = api.submitDeviceReport(payload)) {
+            is ClientResult.Ok -> {
+                if (res.value.matched && res.value.state == "released") {
+                    protectedStateStore.clearContractState()
+                }
+                res.value
+            }
+            is ClientResult.Failure -> null
+        }
+    }
+
+    /**
+     * Interroge `device-check` avec le Widevine ID persistant (et l'IMEI si disponible) pour
+     * reconnaître un téléphone financé même après un wipe recovery + réinstallation manuelle.
+     */
+    suspend fun checkHardwareLockStatus(): HardwareLockLookupResult? {
+        val hw = DeviceHardwareIdentity.capture(appContext)
+        if (hw.widevineIdHash.isNullOrBlank() && hw.imei.isNullOrBlank()) return null
+        return when (val res = api.lookupDeviceLockByHardware(hw.widevineIdHash, hw.imei)) {
+            is ClientResult.Ok -> {
+                val lookup = res.value
+                if (lookup.matched && lookup.deviceState != "released") {
+                    protectedStateStore.syncFromHardwareLookup(lookup)
+                    protectedStateStore.load().toContractDetailFallback()?.let { fallback ->
+                        runCatching { offlineLockStore.syncFromServer(fallback) }
+                    }
+                    if (lookup.deviceState == "locked") {
+                        deviceOwnerManager.logs.append(
+                            "HW_LOCK",
+                            "Appareil reconnu par identifiant matériel (${lookup.contractNumber}) · verrouillage appliqué",
+                        )
+                    }
+                }
+                lookup
+            }
+            is ClientResult.Failure -> null
+        }
+    }
+
+    /**
+     * Bloque complètement la déconnexion lorsque l'appareil est géré en Device Owner CTM
+     * afin que le client ne puisse pas couper la synchronisation de statut avec le serveur.
+     */
+    fun logout(): Boolean {
+        if (deviceOwnerManager.inspect().isDeviceOwner) {
+            deviceOwnerManager.logs.append("LOGOUT", "Déconnexion bloquée : appareil protégé par Device Owner")
+            return false
+        }
         _payVm?.reset()
         _contractVm?.reset()
         _catalogueVm?.reset()
         _supportVm?.reset()
         _loginVm?.logout()
         reminderPrefs.clearContractCache()
-        if (!deviceOwnerManager.inspect().isDeviceOwner) {
-            offlineLockStore.clear()
-            offlinePinVerifier.clearSecret()
-        }
+        offlineLockStore.clear()
+        offlinePinVerifier.clearSecret()
+        protectedStateStore.clearContractState()
         tokens.clear()
+        return true
     }
 }

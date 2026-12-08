@@ -40,7 +40,9 @@ class ClientAppRobolectricTest {
         val pkgInfo = pm.getPackageInfo(context.packageName, PackageManager.GET_PERMISSIONS)
         val perms = pkgInfo.requestedPermissions?.toSet().orEmpty()
         assertTrue(Manifest.permission.INTERNET in perms)
+        assertTrue(Manifest.permission.ACCESS_NETWORK_STATE in perms)
         assertTrue(Manifest.permission.POST_NOTIFICATIONS in perms)
+        assertTrue(Manifest.permission.READ_PHONE_STATE in perms)
         assertFalse(Manifest.permission.CAMERA in perms)
     }
 
@@ -123,6 +125,9 @@ class ClientAppRobolectricTest {
         assertTrue("factoryResetBlocked false. Logs=$logDump", afterLock.factoryResetBlocked)
         assertTrue(afterLock.usbDebuggingBlocked)
         assertTrue(afterLock.unknownSourcesBlocked)
+        assertTrue(afterLock.addUserBlocked)
+        assertTrue(afterLock.physicalMediaBlocked)
+        assertTrue(afterLock.usbTransferBlocked)
         assertTrue(afterLock.uninstallBlocked)
         assertTrue(dpm.isLockTaskPermitted(context.packageName))
 
@@ -147,6 +152,9 @@ class ClientAppRobolectricTest {
         val afterRelease = manager.inspect()
         assertFalse(afterRelease.factoryResetBlocked)
         assertFalse(afterRelease.usbDebuggingBlocked)
+        assertFalse(afterRelease.addUserBlocked)
+        assertFalse(afterRelease.physicalMediaBlocked)
+        assertFalse(afterRelease.usbTransferBlocked)
         assertFalse(afterRelease.uninstallBlocked)
     }
 
@@ -273,6 +281,110 @@ class ClientAppRobolectricTest {
         val compliance = android.content.Intent(DevicePolicyManager.ACTION_ADMIN_POLICY_COMPLIANCE)
         assertTrue(pm.queryIntentActivities(getMode, 0).isNotEmpty())
         assertTrue(pm.queryIntentActivities(compliance, 0).isNotEmpty())
+    }
+
+    @Test
+    fun `frp parser validates numeric google user ids and rejects raw emails`() {
+        val context = ApplicationProvider.getApplicationContext<Context>()
+        val manager = CtmDeviceOwnerManager(context)
+        manager.logs.clear()
+
+        val parsed = manager.parseConfiguredFrpAccountIds(
+            "109876543210987654321, admin@gmail.com, people/112233445566778899001",
+        )
+        assertEquals(
+            listOf("109876543210987654321", "112233445566778899001"),
+            parsed,
+        )
+        assertTrue(manager.logs.list().any { it.tag == "FRP" && it.message.contains("admin@gmail.com") })
+    }
+
+    @Test
+    fun `device owner manager sets and clears enterprise frp policy and user control block`() {
+        val context = ApplicationProvider.getApplicationContext<Context>()
+        val dpm = context.getSystemService(Context.DEVICE_POLICY_SERVICE) as DevicePolicyManager
+        val shadowDpm = Shadows.shadowOf(dpm)
+        val admin = CtmDeviceAdminReceiver.componentName(context)
+        shadowDpm.setActiveAdmin(admin)
+        shadowDpm.setDeviceOwner(admin)
+
+        val manager = CtmDeviceOwnerManager(context)
+        manager.logs.clear()
+        assertTrue(
+            manager.applyActiveFinancingPolicies(
+                allowLockTask = false,
+                enforceDebuggingBlock = false,
+                frpAccountIds = listOf("109876543210987654321"),
+            ),
+        )
+        val snap = manager.inspect()
+        assertTrue(snap.factoryResetBlocked)
+        assertTrue(snap.uninstallBlocked)
+        assertTrue(
+            snap.frpEnabled ||
+                manager.logs.list().any { it.tag == "FRP" && it.message.contains("activée") },
+        )
+
+        assertTrue(manager.releaseFinancingPolicies(activity = null))
+        val afterRelease = manager.inspect()
+        assertFalse(afterRelease.userControlBlocked)
+        assertFalse(afterRelease.frpEnabled)
+        assertEquals(0, afterRelease.frpAccountsCount)
+        assertTrue(manager.logs.list().any { it.tag == "RELEASE" })
+    }
+
+    @Test
+    fun `direct boot protected store persists lock fallback and hardware lookup state`() {
+        val context = ApplicationProvider.getApplicationContext<Context>()
+        val prefs = context.getSharedPreferences("test_direct_boot", Context.MODE_PRIVATE)
+        prefs.edit().clear().commit()
+        val store = cd.ctm.client.mdm.DeviceProtectedStateStore(prefs)
+
+        assertFalse(store.load().isEnrolled)
+        assertFalse(store.load().isLocked)
+        assertNull(store.load().toContractDetailFallback())
+
+        store.syncFromHardwareLookup(
+            com.ctm.credit.client.HardwareLockLookupResult(
+                matched = true,
+                contractId = "c-hw-1",
+                contractNumber = "CT-2026-000555",
+                deviceName = "Itel A60s",
+                imeiMasked = "3569 ••••• 0010",
+                deviceState = "locked",
+                lockReason = "payment_overdue",
+                lockProvider = "android_enterprise",
+                overdueDays = 5,
+                penaltyOutstanding = BigDecimal("2.00"),
+                totalOutstanding = BigDecimal("40.00"),
+            ),
+        )
+        val loaded = store.load()
+        assertTrue(loaded.isEnrolled)
+        assertTrue(loaded.isLocked)
+        assertTrue(loaded.enforceDebuggingBlock)
+        assertEquals("CT-2026-000555", loaded.contractNumber)
+        val fallback = loaded.toContractDetailFallback()
+        assertTrue(fallback != null)
+        assertEquals("locked", fallback!!.status.deviceState)
+
+        store.clearContractState()
+        assertFalse(store.load().isEnrolled)
+        assertFalse(store.load().isLocked)
+    }
+
+    @Test
+    fun `logout is completely blocked when device owner is active`() {
+        val context = ApplicationProvider.getApplicationContext<Context>()
+        val dpm = context.getSystemService(Context.DEVICE_POLICY_SERVICE) as DevicePolicyManager
+        val shadowDpm = Shadows.shadowOf(dpm)
+        val admin = CtmDeviceAdminReceiver.componentName(context)
+        shadowDpm.setActiveAdmin(admin)
+        shadowDpm.setDeviceOwner(admin)
+
+        val container = ClientAppContainer(context)
+        assertFalse(container.logout())
+        assertTrue(container.deviceOwnerManager.logs.list().any { it.tag == "LOGOUT" })
     }
 }
 

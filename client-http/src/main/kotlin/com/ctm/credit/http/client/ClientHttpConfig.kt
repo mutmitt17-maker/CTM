@@ -8,6 +8,7 @@ data class ClientHttpConfig(
     private val clean = baseUrl.trimEnd('/')
     val authUrl: String get() = "$clean/auth/v1"
     val clientAuthUrl: String get() = "$clean/functions/v1/client-auth"
+    val deviceCheckUrl: String get() = "$clean/functions/v1/device-check"
     val apiUrl: String get() = "$clean/functions/v1/api"
     val restUrl: String get() = "$clean/rest/v1"
 }

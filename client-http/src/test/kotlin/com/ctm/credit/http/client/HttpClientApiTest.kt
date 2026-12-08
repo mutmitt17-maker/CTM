@@ -222,6 +222,62 @@ class HttpClientApiTest {
         assertIs<CatalogueFetchResult.AccessRestricted>(ok.value)
     }
 
+    @Test
+    fun `submitDeviceReport and lookupDeviceLockByHardware send hardware telemetry and parse lock state`() = runTest {
+        server.enqueue(
+            MockResponse().setResponseCode(200).setBody(
+                """{"data":{"matched":true,"managed_device_id":"md-99","contract_id":"c-99","state":"locked","hard_violations":[],"soft_violations":["usb_debugging_enabled"]}}""",
+            ),
+        )
+        server.enqueue(
+            MockResponse().setResponseCode(200).setBody(
+                """{"matched":true,"contract_id":"c-99","contract_number":"CT-2026-000888","device_name":"Itel A60s","imei_masked":"3569 ••••• 0010","device_state":"locked","lock_reason":"payment_overdue","lock_provider":"android_enterprise","overdue_days":4,"penalty_outstanding_usd":"2.50","total_outstanding_usd":"45.00"}""",
+            ),
+        )
+
+        val payload = com.ctm.credit.client.DeviceReportPayload(
+            imei = "356923100000010",
+            widevineIdHash = "ab12cd34",
+            simHash = "simhash123",
+            deviceModel = "Itel A6611L",
+            androidVersion = "Android 12 (API 31)",
+            appVersion = "1.0.2",
+            isDeviceOwner = true,
+            factoryResetBlocked = true,
+            uninstallBlocked = true,
+            userControlBlocked = true,
+            frpEnabled = true,
+            usbDebugging = false,
+            developerOptions = false,
+            unknownSources = true,
+            rooted = false,
+            bootloaderLocked = true,
+            verifiedBootState = "green",
+            mdmCompliant = true,
+        )
+        val reportRes = api.submitDeviceReport(payload)
+        val reportOk = assertIs<ClientResult.Ok<com.ctm.credit.client.DeviceReportResult>>(reportRes).value
+        assertTrue(reportOk.matched)
+        assertEquals("locked", reportOk.state)
+        assertEquals(listOf("usb_debugging_enabled"), reportOk.softViolations)
+        val req1 = server.takeRequest()
+        assertEquals("/functions/v1/api", req1.path)
+        val body1 = req1.body.readUtf8()
+        assertTrue(body1.contains("submit_device_report"))
+        assertTrue(body1.contains("356923100000010"))
+        assertTrue(body1.contains("ab12cd34"))
+
+        val lookupRes = api.lookupDeviceLockByHardware(widevineIdHash = "ab12cd34", imei = null)
+        val lookupOk = assertIs<ClientResult.Ok<com.ctm.credit.client.HardwareLockLookupResult>>(lookupRes).value
+        assertTrue(lookupOk.matched)
+        assertEquals("CT-2026-000888", lookupOk.contractNumber)
+        assertEquals("locked", lookupOk.deviceState)
+        assertEquals(BigDecimal("45.00"), lookupOk.totalOutstanding)
+        val req2 = server.takeRequest()
+        assertEquals("/functions/v1/device-check", req2.path)
+        assertTrue(req2.body.readUtf8().contains("ab12cd34"))
+    }
+
     private class InMemoryTokens(var access: String?, var refresh: String?) : TokenStore {
         override fun accessToken(): String? = access
         override fun refreshToken(): String? = refresh

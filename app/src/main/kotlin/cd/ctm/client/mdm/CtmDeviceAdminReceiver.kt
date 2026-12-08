@@ -25,12 +25,21 @@ class CtmDeviceAdminReceiver : DeviceAdminReceiver() {
 
     override fun onProfileProvisioningComplete(context: Context, intent: Intent) {
         super.onProfileProvisioningComplete(context, intent)
-        val manager = CtmDeviceOwnerManager(context)
-        manager.applyActiveFinancingPolicies()
-        DeviceMdmLogStore(context).append(
+        val appContext = context.applicationContext
+        val protectedState = runCatching { DeviceProtectedStateStore(appContext).load() }.getOrNull()
+        val manager = CtmDeviceOwnerManager(appContext)
+        manager.applyActiveFinancingPolicies(
+            allowLockTask = protectedState?.isLocked == true,
+            enforceDebuggingBlock = protectedState?.enforceDebuggingBlock == true || protectedState?.isEnrolled == true,
+        )
+        DeviceMdmLogStore(appContext).append(
             "PROVISION",
             "Provisionnement Android Enterprise terminé · restrictions CTM appliquées",
         )
+        val launch = Intent(appContext, cd.ctm.client.ui.MainActivity::class.java).apply {
+            addFlags(Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_CLEAR_TOP)
+        }
+        runCatching { appContext.startActivity(launch) }
     }
 
     override fun onLockTaskModeEntering(context: Context, intent: Intent, pkg: String) {

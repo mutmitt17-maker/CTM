@@ -10,7 +10,9 @@ import com.ctm.credit.client.ClosureDocument
 import com.ctm.credit.client.ContractStatus
 import com.ctm.credit.client.ContractSummary
 import com.ctm.credit.client.CustomerProfile
+import com.ctm.credit.client.DeviceReportResult
 import com.ctm.credit.client.DeviceTermsSnapshot
+import com.ctm.credit.client.HardwareLockLookupResult
 import com.ctm.credit.client.Installment
 import com.ctm.credit.client.InstallmentStatus
 import com.ctm.credit.client.MerchantAccount
@@ -209,6 +211,32 @@ internal object ClientMappers {
             documentPath = obj.strOrNull("document_path"),
         )
     }
+
+    fun toDeviceReportResult(obj: JsonObject): DeviceReportResult {
+        val report = obj.objOrNull("report") ?: obj
+        return DeviceReportResult(
+            matched = obj.boolOrNull("matched") ?: (obj.strOrNull("managed_device_id") != null),
+            managedDeviceId = obj.strOrNull("managed_device_id"),
+            contractId = obj.strOrNull("contract_id"),
+            state = report.strOrNull("state") ?: obj.strOrNull("state"),
+            hardViolations = report.strList("hard_violations"),
+            softViolations = report.strList("soft_violations"),
+        )
+    }
+
+    fun toHardwareLockLookupResult(obj: JsonObject): HardwareLockLookupResult = HardwareLockLookupResult(
+        matched = obj.boolOrNull("matched") ?: false,
+        contractId = obj.strOrNull("contract_id"),
+        contractNumber = obj.strOrNull("contract_number"),
+        deviceName = obj.strOrNull("device_name"),
+        imeiMasked = obj.strOrNull("imei_masked"),
+        deviceState = obj.strOrNull("device_state"),
+        lockReason = obj.strOrNull("lock_reason"),
+        lockProvider = obj.strOrNull("lock_provider"),
+        overdueDays = obj.intOrNull("overdue_days") ?: 0,
+        penaltyOutstanding = obj.decimalOrZero("penalty_outstanding_usd"),
+        totalOutstanding = obj.decimalOrZero("total_outstanding_usd"),
+    )
 }
 
 private fun JsonElement?.asObjOrNull(): JsonObject? =
@@ -263,5 +291,12 @@ private fun JsonObject.intList(key: String): List<Int> {
     val arr = get(key)?.takeIf { !it.isJsonNull && it.isJsonArray }?.asJsonArray ?: return emptyList()
     return arr.mapNotNull { el ->
         if (el.isJsonPrimitive) el.asString.toIntOrNull() else null
+    }
+}
+
+private fun JsonObject.strList(key: String): List<String> {
+    val arr = get(key)?.takeIf { !it.isJsonNull && it.isJsonArray }?.asJsonArray ?: return emptyList()
+    return arr.mapNotNull { el ->
+        if (el.isJsonPrimitive) el.asString else null
     }
 }

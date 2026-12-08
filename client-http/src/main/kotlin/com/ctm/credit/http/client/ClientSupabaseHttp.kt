@@ -63,6 +63,20 @@ class ClientSupabaseHttp(
         return execute(request).asJsonObjectOrFail()
     }
 
+    fun checkHardwareLock(widevineIdHash: String?, imei: String?): JsonObject? {
+        val body = JsonObject().apply {
+            if (!widevineIdHash.isNullOrBlank()) addProperty("widevine_id_hash", widevineIdHash)
+            if (!imei.isNullOrBlank()) addProperty("imei", imei)
+        }
+        val request = Request.Builder()
+            .url(config.deviceCheckUrl)
+            .header("apikey", config.anonKey)
+            .header("x-device-fingerprint", device.get())
+            .post(body.toString().toRequestBody(json))
+            .build()
+        return execute(request).asJsonObjectOrNull()
+    }
+
     fun callApi(action: String, params: JsonObject = JsonObject()): JsonElement? {
         val payload = JsonObject().apply {
             addProperty("action", action)

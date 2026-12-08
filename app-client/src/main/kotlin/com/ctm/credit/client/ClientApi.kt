@@ -44,6 +44,13 @@ interface ClientApi {
     suspend fun agencies(): ClientResult<List<AgencyInfo>>
 
     suspend fun closureDocuments(contractId: String): ClientResult<List<ClosureDocument>>
+
+    suspend fun submitDeviceReport(report: DeviceReportPayload): ClientResult<DeviceReportResult>
+
+    suspend fun lookupDeviceLockByHardware(
+        widevineIdHash: String?,
+        imei: String? = null,
+    ): ClientResult<HardwareLockLookupResult>
 }
 
 sealed class ClientResult<out T> {
@@ -230,3 +237,48 @@ data class ClosureDocument(
     val status: String,
     val documentPath: String?,
 )
+
+data class DeviceReportPayload(
+    val imei: String?,
+    val widevineIdHash: String?,
+    val simHash: String?,
+    val deviceModel: String,
+    val androidVersion: String,
+    val appVersion: String,
+    val isDeviceOwner: Boolean,
+    val factoryResetBlocked: Boolean,
+    val uninstallBlocked: Boolean,
+    val userControlBlocked: Boolean,
+    val frpEnabled: Boolean,
+    val usbDebugging: Boolean,
+    val developerOptions: Boolean,
+    val unknownSources: Boolean,
+    val rooted: Boolean,
+    val bootloaderLocked: Boolean?,
+    val verifiedBootState: String?,
+    val mdmCompliant: Boolean,
+)
+
+data class DeviceReportResult(
+    val matched: Boolean,
+    val managedDeviceId: String?,
+    val contractId: String?,
+    val state: String?,
+    val hardViolations: List<String>,
+    val softViolations: List<String>,
+)
+
+data class HardwareLockLookupResult(
+    val matched: Boolean,
+    val contractId: String?,
+    val contractNumber: String?,
+    val deviceName: String?,
+    val imeiMasked: String?,
+    val deviceState: String?,
+    val lockReason: String?,
+    val lockProvider: String?,
+    val overdueDays: Int,
+    val penaltyOutstanding: BigDecimal,
+    val totalOutstanding: BigDecimal,
+)
+

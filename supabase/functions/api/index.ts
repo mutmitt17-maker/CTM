@@ -112,6 +112,11 @@ const ACTIONS: Record<string, Spec> = {
     rpc: "request_mdm_enrollment", actor: "p_agent", args: ["p_delivery"],
   },
   complete_delivery: { rpc: "complete_delivery", actor: "p_agent", args: ["p_delivery"] },
+
+  // Client MDM device telemetry & compliance
+  submit_device_report: {
+    rpc: "submit_client_device_report", actor: "p_user", args: ["p_report"],
+  },
 };
 
 function dbErrorStatus(code?: string): number {

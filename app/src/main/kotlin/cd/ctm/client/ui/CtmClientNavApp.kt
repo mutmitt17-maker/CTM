@@ -84,7 +84,10 @@ fun CtmClientNavApp(container: ClientAppContainer) {
     val contractState by contractVm.state.collectAsState()
     val activeDetail = (contractState as? ContractViewModel.State.Detail)?.detail
     var offlineLockedSnap by remember {
-        mutableStateOf(container.offlineLockStore.loadLockedSnapshot())
+        mutableStateOf(runCatching { container.offlineLockStore.loadLockedSnapshot() }.getOrNull())
+    }
+    var directBootDetail by remember {
+        mutableStateOf(runCatching { container.protectedStateStore.load().toContractDetailFallback() }.getOrNull())
     }
 
     val startDestination: ClientRoute = remember {
@@ -96,27 +99,39 @@ fun CtmClientNavApp(container: ClientAppContainer) {
             contractVm.load()
             catalogueVm.load()
             supportVm.load()
+        } else {
+            // Vérifie auprès du serveur via Widevine ID / IMEI si ce téléphone était verrouillé
+            // (ex. après un wipe recovery + réinstallation manuelle de l'APK).
+            val hwLookup = runCatching { container.checkHardwareLockStatus() }.getOrNull()
+            if (hwLookup?.matched == true) {
+                offlineLockedSnap = runCatching { container.offlineLockStore.loadLockedSnapshot() }.getOrNull()
+                directBootDetail = runCatching { container.protectedStateStore.load().toContractDetailFallback() }.getOrNull()
+            }
         }
     }
 
-    LaunchedEffect(activeDetail, offlineLockedSnap) {
+    LaunchedEffect(activeDetail, offlineLockedSnap, directBootDetail) {
         if (activeDetail != null) {
             container.reminderPrefs.updateFromContract(activeDetail)
-            container.offlineLockStore.syncFromServer(activeDetail)
-            offlineLockedSnap = container.offlineLockStore.loadLockedSnapshot()
+            runCatching { container.offlineLockStore.syncFromServer(activeDetail) }
+            offlineLockedSnap = runCatching { container.offlineLockStore.loadLockedSnapshot() }.getOrNull()
             container.deviceOwnerManager.syncWithContractState(activity, activeDetail)
-        } else if (offlineLockedSnap == null) {
+            directBootDetail = runCatching { container.protectedStateStore.load().toContractDetailFallback() }.getOrNull()
+            runCatching { container.submitDeviceComplianceReport() }
+        } else if (offlineLockedSnap == null && directBootDetail == null) {
             container.deviceOwnerManager.ensureNotInLockTask(activity)
         }
     }
 
     val doLogout: () -> Unit = {
-        container.logout()
-        offlineLockedSnap = container.offlineLockStore.loadLockedSnapshot()
-        sessionVersion++
-        navController.navigate(ClientRoute.Login) {
-            popUpTo(0) { inclusive = true }
-            launchSingleTop = true
+        if (container.logout()) {
+            offlineLockedSnap = runCatching { container.offlineLockStore.loadLockedSnapshot() }.getOrNull()
+            directBootDetail = runCatching { container.protectedStateStore.load().toContractDetailFallback() }.getOrNull()
+            sessionVersion++
+            navController.navigate(ClientRoute.Login) {
+                popUpTo(0) { inclusive = true }
+                launchSingleTop = true
+            }
         }
     }
 
@@ -129,7 +144,7 @@ fun CtmClientNavApp(container: ClientAppContainer) {
             supportVm = supportVm,
             isOfflineCached = false,
             onTemporaryPinUnlock = {
-                offlineLockedSnap = container.offlineLockStore.loadLockedSnapshot()
+                offlineLockedSnap = runCatching { container.offlineLockStore.loadLockedSnapshot() }.getOrNull()
                 contractVm.refresh(silent = true)
             },
             onLogout = doLogout,
@@ -137,8 +152,9 @@ fun CtmClientNavApp(container: ClientAppContainer) {
         return
     }
 
-    if (activeDetail == null && offlineLockedSnap != null) {
-        val cachedDetail = remember(offlineLockedSnap) { offlineLockedSnap!!.toContractDetail() }
+    val fallbackLockedDetail = offlineLockedSnap?.toContractDetail() ?: directBootDetail
+    if (activeDetail == null && fallbackLockedDetail != null) {
+        val cachedDetail = remember(fallbackLockedDetail) { fallbackLockedDetail }
         LaunchedEffect(cachedDetail.contract.id) {
             container.deviceOwnerManager.syncWithContractState(activity, cachedDetail)
         }
@@ -150,7 +166,8 @@ fun CtmClientNavApp(container: ClientAppContainer) {
             supportVm = supportVm,
             isOfflineCached = true,
             onTemporaryPinUnlock = {
-                offlineLockedSnap = container.offlineLockStore.loadLockedSnapshot()
+                offlineLockedSnap = runCatching { container.offlineLockStore.loadLockedSnapshot() }.getOrNull()
+                directBootDetail = null
             },
             onLogout = doLogout,
         )

@@ -257,7 +257,7 @@ fun RemindersHelpScreen(
             )
         }
 
-        // Déconnexion
+        // Déconnexion (complètement bloquée si l'appareil est géré en Device Owner CTM)
         if (!dpcSnapshot.isDeviceOwner) {
             Button(
                 onClick = { showLogoutDialog = true },
@@ -271,6 +271,11 @@ fun RemindersHelpScreen(
                 Spacer(Modifier.width(8.dp))
                 Text(stringResource(R.string.logout_button))
             }
+        } else {
+            CtmAlertBanner(
+                AlertKind.INFO,
+                "Déconnexion désactivée : ce téléphone est protégé en mode Device Owner CTM jusqu'au solde complet du crédit.",
+            )
         }
     }
 

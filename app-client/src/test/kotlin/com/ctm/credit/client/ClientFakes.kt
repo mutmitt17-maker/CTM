@@ -89,6 +89,43 @@ class FakeClientApi : ClientApi {
     override suspend fun closureDocuments(contractId: String): ClientResult<List<ClosureDocument>> =
         closureDocsById[contractId] ?: ClientResult.Ok(emptyList())
 
+    var lastSubmittedReport: DeviceReportPayload? = null
+    var deviceReportResult: ClientResult<DeviceReportResult> = ClientResult.Ok(
+        DeviceReportResult(
+            matched = true,
+            managedDeviceId = "md-1",
+            contractId = "c-1",
+            state = "unlocked",
+            hardViolations = emptyList(),
+            softViolations = emptyList(),
+        ),
+    )
+    var hardwareLookupResult: ClientResult<HardwareLockLookupResult> = ClientResult.Ok(
+        HardwareLockLookupResult(
+            matched = false,
+            contractId = null,
+            contractNumber = null,
+            deviceName = null,
+            imeiMasked = null,
+            deviceState = null,
+            lockReason = null,
+            lockProvider = null,
+            overdueDays = 0,
+            penaltyOutstanding = BigDecimal.ZERO,
+            totalOutstanding = BigDecimal.ZERO,
+        ),
+    )
+
+    override suspend fun submitDeviceReport(report: DeviceReportPayload): ClientResult<DeviceReportResult> {
+        lastSubmittedReport = report
+        return deviceReportResult
+    }
+
+    override suspend fun lookupDeviceLockByHardware(
+        widevineIdHash: String?,
+        imei: String?,
+    ): ClientResult<HardwareLockLookupResult> = hardwareLookupResult
+
     companion object {
         fun defaultPolicy() = ClientCreditPolicy(
             downPaymentMinPct = BigDecimal("20"),

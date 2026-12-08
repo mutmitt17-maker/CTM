@@ -7,9 +7,9 @@ on:
   workflow_dispatch:
     inputs:
       release_tag:
-        description: "Nom du tag de release (ex: client-v1.0.1)"
+        description: "Nom du tag de release (ex: client-v1.0.2)"
         required: true
-        default: "client-v1.0.1"
+        default: "client-v1.0.2"
 
 permissions:
   contents: write
@@ -68,6 +68,7 @@ jobs:
           KEYSTORE_PASS: ${{ secrets.CTM_KEYSTORE_PASSWORD }}
           KEY_ALIAS: ${{ secrets.CTM_KEY_ALIAS }}
           KEY_PASS: ${{ secrets.CTM_KEY_PASSWORD }}
+          CTM_FRP_ACCOUNT_IDS: ${{ secrets.CTM_FRP_ACCOUNT_IDS }}
         run: |
           gradle :app:assembleRelease --no-daemon --stacktrace \
             -Pandroid.injected.signing.store.file="$RUNNER_TEMP/ctm-release.jks" \

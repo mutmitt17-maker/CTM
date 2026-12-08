@@ -139,6 +139,8 @@ fun MdmDiagnosticsDialog(
                 if (copiedNotice != null) {
                     CtmAlertBanner(AlertKind.OK, copiedNotice!!)
                 }
+                val currentContext = androidx.compose.ui.platform.LocalContext.current
+                val hwIdentity = remember(currentContext) { cd.ctm.client.mdm.DeviceHardwareIdentity.capture(currentContext) }
                 CtmKeyValueRow("Modèle appareil", snap.deviceModel)
                 CtmKeyValueRow("Système", snap.androidVersion)
                 CtmKeyValueRow("Fournisseur serveur", lockProvider ?: "android_enterprise", mono = true)
@@ -147,6 +149,22 @@ fun MdmDiagnosticsDialog(
                 CtmKeyValueRow("Mode Kiosk autorisé", if (snap.isLockTaskPermitted) "Oui" else "Non")
                 CtmKeyValueRow("Réinitialisation usine", if (snap.factoryResetBlocked) "Bloquée" else "Non bloquée")
                 CtmKeyValueRow("Désinstallation CTM", if (snap.uninstallBlocked) "Bloquée" else "Non bloquée")
+                CtmKeyValueRow("Forcer arrêt / Effacer données", if (snap.userControlBlocked) "Bloqué" else "Non bloqué")
+                CtmKeyValueRow("Ajout utilisateur / OTG / MTP", if (snap.addUserBlocked && snap.physicalMediaBlocked && snap.usbTransferBlocked) "Bloqués" else "Partiels")
+                CtmKeyValueRow(
+                    "Google FRP Administrateur",
+                    if (snap.frpEnabled && snap.frpAccountsCount > 0) {
+                        "Actif (${snap.frpAccountsCount} compte(s))"
+                    } else {
+                        "Non configuré"
+                    },
+                )
+                CtmKeyValueRow("IMEI matériel (DPC)", hwIdentity.imei?.let { com.ctm.credit.client.maskImei(it) } ?: "Indisponible (hors DPC)")
+                CtmKeyValueRow(
+                    "ID Widevine persistant",
+                    hwIdentity.widevineIdHash?.let { "${it.take(12)}…" } ?: "Indisponible",
+                    mono = true,
+                )
                 CtmKeyValueRow("Débogage USB (ADB)", if (snap.adbEnabled) "Activé" else "Désactivé")
                 CtmKeyValueRow("Options développeur", if (snap.developerOptionsEnabled) "Activées" else "Désactivées")
                 CtmKeyValueRow("Détection root", if (snap.rootSuspected) "Suspectée" else "Aucune")
