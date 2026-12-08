@@ -2,7 +2,6 @@ import org.jetbrains.kotlin.gradle.dsl.JvmTarget
 
 plugins {
     kotlin("jvm")
-    `java-library`
 }
 
 java {
@@ -21,8 +20,7 @@ dependencies {
     implementation(project(":core-network"))
     implementation(project(":core-security"))
     implementation(project(":app-agent"))
-    api(libs.okhttp)
-    api(libs.okio)
+    implementation(libs.okhttp)
     implementation(libs.gson)
     implementation(libs.kotlinx.coroutines.core)
 

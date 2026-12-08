@@ -26,18 +26,12 @@ import java.util.concurrent.TimeUnit
  *
  * Si le serveur répond 401, le jeton est renouvelé une fois avec le jeton de rafraîchissement, puis l'appel est rejoué.
  */
-class SupabaseHttp private constructor(
+class SupabaseHttp(
     private val config: HttpConfig,
     private val tokens: TokenStore,
     private val device: DeviceFingerprint,
-    private val client: OkHttpClient,
+    private val client: OkHttpClient = defaultClient(),
 ) {
-    constructor(
-        config: HttpConfig,
-        tokens: TokenStore,
-        device: DeviceFingerprint,
-    ) : this(config, tokens, device, defaultClient())
-
     private val json = "application/json".toMediaType()
     private val refreshLock = Any()
 
@@ -192,7 +186,7 @@ class SupabaseHttp private constructor(
     companion object {
         const val MAX_PHOTO_BYTES = 5 * 1024 * 1024
 
-        internal fun defaultClient(): OkHttpClient = OkHttpClient.Builder()
+        fun defaultClient(): OkHttpClient = OkHttpClient.Builder()
             .connectTimeout(15, TimeUnit.SECONDS)
             .readTimeout(30, TimeUnit.SECONDS)
             .writeTimeout(30, TimeUnit.SECONDS)

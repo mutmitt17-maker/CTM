@@ -1,6 +1,6 @@
 {
-  "name": "CTM Crédit Téléphone",
-  "description": "Application Android Agent de terrain pour CTM Crédit Téléphone (KYC, simulation hors ligne, dossiers, encaissement cash, livraison MDM et synchronisation).",
+  "name": "CTM Client",
+  "description": "Application Android Client (Niveau 3) pour CTM Crédit Téléphone : connexion OTP +243, suivi du contrat et statut MDM, paiement Mobile Money, échéancier, simulateur vitrine et rappels d'échéance.",
   "requestFramePermissions": [],
   "majorCapabilities": [
     "MAJOR_CAPABILITY_SERVER_SIDE_GEMINI_API"

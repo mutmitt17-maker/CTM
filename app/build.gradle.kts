@@ -4,11 +4,11 @@ plugins {
     alias(libs.plugins.android.application)
     alias(libs.plugins.kotlin.compose)
     alias(libs.plugins.kotlin.serialization)
-    alias(libs.plugins.google.services)
+    // alias(libs.plugins.google.services) // Unused in CTM Client app
 }
 
 android {
-    namespace = "cd.ctm.agent"
+    namespace = "cd.ctm.client"
     compileSdk = 36
 
     defaultConfig {
@@ -17,10 +17,6 @@ android {
         targetSdk = 36
         versionCode = 1
         versionName = "1.0.0"
-
-        // Jeton App Check de test : fourni par la CI (secret GitHub APPCHECK_DEBUG_TOKEN), jamais écrit dans le dépôt.
-        val appCheckDebugToken = (System.getenv("APPCHECK_DEBUG_TOKEN") ?: "").replace("\"", "")
-        buildConfigField("String", "APPCHECK_DEBUG_TOKEN", "\"$appCheckDebugToken\"")
     }
 
     signingConfigs {
@@ -64,6 +60,10 @@ android {
         buildConfig = true
     }
 
+    testOptions {
+        unitTests.isIncludeAndroidResources = true
+    }
+
     packaging {
         resources {
             excludes += "/META-INF/{AL2.0,LGPL2.1}"
@@ -81,8 +81,8 @@ dependencies {
     implementation(project(":core-model"))
     implementation(project(":core-network"))
     implementation(project(":core-security"))
-    implementation(project(":app-agent"))
-    implementation(project(":agent-http"))
+    implementation(project(":app-client"))
+    implementation(project(":client-http"))
 
     coreLibraryDesugaring(libs.desugar.jdk.libs)
 
@@ -99,22 +99,27 @@ dependencies {
     implementation(libs.androidx.navigation.compose)
     implementation(libs.androidx.security.crypto)
     implementation(libs.androidx.work.runtime.ktx)
-    implementation(libs.androidx.biometric)
-    implementation(libs.androidx.sqlite)
-    implementation(libs.sqlcipher.android)
-    implementation(libs.androidx.camera.camera2)
-    implementation(libs.androidx.camera.lifecycle)
-    implementation(libs.androidx.camera.view)
-    implementation(libs.androidx.camera.mlkit.vision)
-    implementation(libs.mlkit.barcode.scanning)
-    implementation(libs.mlkit.text.recognition)
-    implementation(platform(libs.firebase.bom))
-    implementation(libs.firebase.ai)
-    implementation(libs.firebase.appcheck.recaptcha)
-    implementation(libs.firebase.appcheck.debug)
+    // Unused Agent/AI dependencies commented out to optimize APK size and build speed:
+    // implementation(libs.androidx.biometric)
+    // implementation(libs.androidx.sqlite)
+    // implementation(libs.sqlcipher.android)
+    // implementation(libs.androidx.camera.camera2)
+    // implementation(libs.androidx.camera.lifecycle)
+    // implementation(libs.androidx.camera.view)
+    // implementation(libs.androidx.camera.mlkit.vision)
+    // implementation(libs.mlkit.barcode-scanning)
+    // implementation(libs.mlkit.text-recognition)
+    // implementation(platform(libs.firebase.bom))
+    // implementation(libs.firebase.ai)
+    // implementation(libs.firebase.appcheck.recaptcha)
+    // implementation(libs.firebase.appcheck.debug)
     implementation(libs.kotlinx.serialization.json)
     implementation(libs.kotlinx.coroutines.android)
     implementation(libs.okhttp)
-    implementation(libs.okio)
     implementation(libs.gson)
+
+    testImplementation(libs.junit)
+    testImplementation(libs.androidx.test.core)
+    testImplementation(libs.robolectric)
+    testImplementation(libs.kotlinx.coroutines.test)
 }

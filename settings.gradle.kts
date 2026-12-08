@@ -14,11 +14,11 @@ dependencyResolutionManagement {
     }
 }
 
-rootProject.name = "CTM"
+rootProject.name = "CTM Client"
 
 include(":app")
 include(":core-model")
 include(":core-network")
 include(":core-security")
-include(":app-agent")
-include(":agent-http")
+include(":app-client")
+include(":client-http")

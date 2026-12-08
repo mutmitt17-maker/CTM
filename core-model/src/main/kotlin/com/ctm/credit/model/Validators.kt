@@ -17,9 +17,34 @@ object Imei {
     }
 }
 
-/** Democratic Republic of the Congo mobile numbers in international format, for example +243810000001. */
+/**
+ * Democratic Republic of the Congo mobile numbers.
+ *
+ * - [isValid] validates the canonical international server format `+243XXXXXXXXX`.
+ * - [normalizeDrcInput] converts common user inputs (`+243...`, `243...`, `00243...`, `08...`, `09...`,
+ *   with spaces/dashes/dots/parentheses) into canonical `+243XXXXXXXXX`, or returns null if invalid.
+ */
 object CongoPhone {
-    private val pattern = Regex("^\\+243[0-9]{9}$")
+    private val wirePattern = Regex("^\\+243[0-9]{9}$")
+    private val drcMobileWirePattern = Regex("^\\+243[89][0-9]{8}$")
+    private val localMobilePattern = Regex("^0([89][0-9]{8})$")
+    private val raw243Pattern = Regex("^243([0-9]{9})$")
+    private val idd243Pattern = Regex("^00243([0-9]{9})$")
 
-    fun isValid(value: String?): Boolean = value != null && pattern.matches(value)
+    fun isValid(value: String?): Boolean = value != null && wirePattern.matches(value)
+
+    fun isValidDrcMobile(value: String?): Boolean = value != null && drcMobileWirePattern.matches(value)
+
+    fun normalizeDrcInput(raw: String?): String? {
+        if (raw.isNullOrBlank()) return null
+        val cleaned = raw.trim().replace(Regex("[\\s\\-.()]+"), "")
+        val normalized = when {
+            wirePattern.matches(cleaned) -> cleaned
+            localMobilePattern.matches(cleaned) -> "+243${localMobilePattern.matchEntire(cleaned)!!.groupValues[1]}"
+            raw243Pattern.matches(cleaned) -> "+$cleaned"
+            idd243Pattern.matches(cleaned) -> "+243${idd243Pattern.matchEntire(cleaned)!!.groupValues[1]}"
+            else -> return null
+        }
+        return normalized.takeIf { isValid(it) }
+    }
 }

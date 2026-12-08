@@ -3,6 +3,6 @@
     <item
         android:width="66dp"
         android:height="66dp"
-        android:drawable="@drawable/ctm_launcher_icon_1795373296383"
+        android:drawable="@drawable/ctm_client_launcher_icon_1795462590482"
         android:gravity="center" />
 </layer-list>
